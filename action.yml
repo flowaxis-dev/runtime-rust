@@ -1,0 +1,32 @@
+name: Rust dependency-free preview
+description: Check, build and smoke-test a supported fixture layout on a disposable Linux runner
+inputs:
+  directory:
+    description: Relative path to the application and its tests
+    default: examples/basic
+    required: false
+outputs:
+  sha256:
+    description: Local entrypoint digest only
+    value: ${{ steps.build.outputs.sha256 }}
+runs:
+  using: composite
+  steps:
+    - id: build
+      shell: bash
+      env:
+        ROOT: ${{ inputs.directory }}
+      run: |
+        set -euo pipefail
+        [[ "$ROOT" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]]
+        [[ "$(realpath -e "$ROOT")" == "$GITHUB_WORKSPACE/$ROOT" ]]
+        cd "$ROOT"
+        links=$(find . -type l -print -quit)
+        test -z "$links"
+        out=$(mktemp -d "$RUNNER_TEMP/preview.XXXXXX")
+        rustc +1.93.0 --edition 2021 --test tests/check.rs -o "$out/check"
+        "$out/check"
+        rustc +1.93.0 --edition 2021 -O app/main.rs -o "$out/app"
+        test "$(timeout 20 "$out/app")" = "Hello FlowAxis"
+        test -s "$out/app"
+        echo "sha256=$(sha256sum "$out/app" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
