@@ -1,0 +1,43 @@
+name: Library checks
+on:
+  pull_request:
+    branches: [main, 'release/**']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.93.0 --profile minimal
+      - id: adapter
+        uses: ./
+      - name: Validate the entrypoint digest
+        env:
+          DIGEST: ${{ steps.adapter.outputs.sha256 }}
+        run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
+  review:
+    permissions:
+      contents: read
+    uses: flowaxis-dev/core/.github/workflows/review.yml@bbdd46c9221f880af120981e6497086af686b534
+  flowaxis-merge:
+    needs: [check, review]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all applicable jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          expected = dict.fromkeys(["check","review"], "success")
+          actual = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
+          if actual != expected:
+              raise SystemExit(f"Unexpected results {actual}")
+          PY
